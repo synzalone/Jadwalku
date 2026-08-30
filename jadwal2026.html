@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jadwal Mingguan Online</title>
+    <style>
+        :root { --primary: #4f46e5; --primary-hover: #4338ca; --bg-color: #f3f4f6; --border: #e5e7eb; }
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 0; }
+        body { background-color: var(--bg-color); padding: 20px; color: #333; display: flex; flex-direction: column; align-items: center; }
+        .container { width: 100%; max-width: 1000px; }
+        h2 { text-align: center; color: var(--primary); margin-bottom: 10px; }
+        .sync-status { text-align: center; font-size: 13px; color: #f59e0b; font-weight: bold; margin-bottom: 15px; display: none; }
+        
+        .form-card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end; }
+        .form-group { display: flex; flex-direction: column; flex: 1; min-width: 130px; }
+        .form-group label { font-size: 12px; font-weight: bold; color: #666; margin-bottom: 5px; }
+        .form-group input, .form-group select { padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; outline: none; }
+        .form-group.wide { flex: 2; min-width: 180px; }
+        button { background: var(--primary); color: white; border: none; padding: 12px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 14px; }
+        button:disabled { background: #9ca3af; cursor: not-allowed; }
+        
+        .table-wrapper { background: white; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); overflow-x: auto; max-height: 65vh; overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; min-width: 800px; }
+        th, td { border: 1px solid var(--border); text-align: center; padding: 4px; vertical-align: top; }
+        th { background: var(--primary); color: white; padding: 12px; position: sticky; top: 0; z-index: 2; }
+        .time-col { background: #e0e7ff; color: var(--primary); font-weight: bold; position: sticky; left: 0; z-index: 1; width: 80px; vertical-align: middle; }
+        th:first-child { z-index: 3; left: 0; }
+        td { height: 50px; position: relative; }
+        
+        .activity-card { background: #10b981; color: white; padding: 5px 8px; border-radius: 6px; font-size: 11px; font-weight: 500; display: flex; justify-content: space-between; align-items: center; text-align: left; line-height: 1.2; word-break: break-word; height: 100%; width: 100%; }
+        .delete-btn { background: rgba(255,255,255,0.2); border: none; color: white; font-weight: bold; cursor: pointer; padding: 2px 4px; border-radius: 4px; font-size: 10px; margin-left: 5px; flex-shrink: 0; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>Jadwal Mingguan</h2>
+        <div id="syncStatus" class="sync-status">🔄 Menyinkronkan data dengan server...</div>
+        
+        <div class="form-card">
+            <div class="form-group">
+                <label>Tanggal</label>
+                <input type="date" id="dateInput" onchange="autoSelectDay()">
+            </div>
+            <div class="form-group">
+                <label>Hari</label>
+                <select id="day">
+                    <option value="Senin">Senin</option><option value="Selasa">Selasa</option>
+                    <option value="Rabu">Rabu</option><option value="Kamis">Kamis</option>
+                    <option value="Jumat">Jumat</option><option value="Sabtu">Sabtu</option><option value="Minggu">Minggu</option>
+                </select>
+            </div>
+            <div class="form-group"><label>Dari Jam</label><select id="startTime"></select></div>
+            <div class="form-group"><label>Sampai Jam</label><select id="endTime"></select></div>
+            <div class="form-group wide"><label>Kegiatan</label><input type="text" id="activity" placeholder="Contoh: Rapat" required></div>
+            <button id="btnSubmit" onclick="addActivity()">Tambah</button>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th class="time-col">Jam</th>
+                        <th>Senin</th><th>Selasa</th><th>Rabu</th><th>Kamis</th><th>Jumat</th><th>Sabtu</th><th>Minggu</th>
+                    </tr>
+                </thead>
+                <tbody id="scheduleBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwcHUtwmoTRmhPFi4OH24LNMd9S1fiF5DctoP9uEna_kOtZR71gUMB_quXJvYcghM8/exec';
+        const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+        let scheduleData = [];
+
+        document.getElementById('dateInput').valueAsDate = new Date();
+        autoSelectDay();
+
+        function autoSelectDay() {
+            const dateVal = document.getElementById('dateInput').value;
+            if (dateVal) {
+                const dayName = new Intl.DateTimeFormat('id-ID', { weekday: 'long' }).format(new Date(dateVal));
+                const daySelect = document.getElementById('day');
+                for (let opt of daySelect.options) {
+                    if (opt.value.toLowerCase() === dayName.toLowerCase()) {
+                        daySelect.value = opt.value;
+                        break;
+                    }
+                }
+            }
+        }
+
+        const startSelect = document.getElementById('startTime');
+        const endSelect = document.getElementById('endTime');
+        const tbody = document.getElementById('scheduleBody');
+
+        for (let i = 0; i < 24; i++) {
+            let hourStr = i.toString().padStart(2, '0') + ":00";
+            let row = `<tr><td class="time-col">${hourStr}</td>`;
+            days.forEach(day => { row += `<td id="cell-${day}-${i}"></td>`; });
+            row += `</tr>`;
+            tbody.innerHTML += row;
+
+            for (let m = 0; m < 60; m += 5) {
+                let mStr = m.toString().padStart(2, '0');
+                let timeVal = `${i.toString().padStart(2, '0')}:${mStr}`;
+                startSelect.innerHTML += `<option value="${timeVal}">${timeVal}</option>`;
+                endSelect.innerHTML += `<option value="${timeVal}">${timeVal}</option>`;
+            }
+        }
+
+        // Fungsi untuk membersihkan format jam dari Google Sheets agar jadi "HH:MM"
+        function formatTimeDisplay(timeStr) {
+            if (!timeStr) return '';
+            let str = String(timeStr);
+            if (str.includes('T')) {
+                let timePart = str.split('T')[1];
+                if (timePart) return timePart.substring(0, 5);
+            }
+            return str.substring(0, 5);
+        }
+
+        function parseTime(timeStr) {
+            let clean = formatTimeDisplay(timeStr);
+            let parts = clean.split(':');
+            return [parseInt(parts[0], 10) || 0, parseInt(parts[1], 10) || 0];
+        }
+
+        function setSyncing(isSyncing) {
+            document.getElementById('syncStatus').style.display = isSyncing ? 'block' : 'none';
+            document.getElementById('btnSubmit').disabled = isSyncing;
+        }
+
+        function renderSchedule() {
+            days.forEach(day => {
+                for (let i = 0; i < 24; i++) {
+                    let cell = document.getElementById(`cell-${day}-${i}`);
+                    cell.innerHTML = '';
+                    cell.style.display = '';
+                    cell.rowSpan = 1;
+                }
+            });
+
+            scheduleData.forEach(item => {
+                if (!item.start_time || !item.end_time) return;
+                
+                let [startH, startM] = parseTime(item.start_time);
+                let [endH, endM] = parseTime(item.end_time);
+
+                let startCell = document.getElementById(`cell-${item.day}-${startH}`);
+                if (startCell) {
+                    let totalStartMin = (startH * 60) + startM;
+                    let totalEndMin = (endH * 60) + endM;
+                    let diffHours = (totalEndMin - totalStartMin) / 60;
+                    
+                    let spanCount = Math.max(1, Math.ceil(diffHours));
+                    startCell.rowSpan = spanCount;
+                    
+                    let topOffset = (startM / 60) * 100;
+                    let cleanDate = item.date ? String(item.date).split('T')[0] : '';
+                    
+                    // Format waktu bersih yang akan ditampilkan
+                    let displayStart = formatTimeDisplay(item.start_time);
+                    let displayEnd = formatTimeDisplay(item.end_time);
+
+                    startCell.innerHTML = `
+                        <div class="activity-card" style="margin-top: ${topOffset}%;">
+                            <span><b>[${displayStart} - ${displayEnd}]</b><br>${item.activity}<br><small style="opacity:0.8">${cleanDate}</small></span>
+                            <button class="delete-dir delete-btn" onclick="deleteActivity('${item.id}')">X</button>
+                        </div>
+                    `;
+
+                    for (let i = startH + 1; i < startH + spanCount; i++) {
+                        let hiddenCell = document.getElementById(`cell-${item.day}-${i}`);
+                        if (hiddenCell) hiddenCell.style.display = 'none';
+                    }
+                }
+            });
+        }
+
+        async function loadData() {
+            setSyncing(true);
+            try {
+                const res = await fetch(SCRIPT_URL);
+                scheduleData = await res.json();
+                renderSchedule();
+            } catch (err) { alert("Gagal memuat data dari server."); }
+            setSyncing(false);
+        }
+
+        async function sendToServer(payload) {
+            setSyncing(true);
+            try {
+                await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload) });
+                await loadData();
+            } catch (err) { alert("Gagal mengirim data!"); setSyncing(false); }
+        }
+
+        function addActivity() {
+            let date = document.getElementById('dateInput').value;
+            let day = document.getElementById('day').value;
+            let start_time = document.getElementById('startTime').value;
+            let end_time = document.getElementById('endTime').value;
+            let activity = document.getElementById('activity').value;
+
+            if (!activity) return alert("Masukkan nama kegiatan!");
+            if (start_time >= end_time) {
+                return alert("Jam selesai harus lebih besar dari jam mulai!");
+            }
+
+            let newItem = { id: Date.now().toString(), date, day, start_time, end_time, activity };
+            document.getElementById('activity').value = '';
+            sendToServer({ action: 'add', data: newItem });
+        }
+
+        function deleteActivity(id) {
+            if (confirm("Hapus jadwal ini?")) {
+                sendToServer({ action: 'delete', id: id });
+            }
+        }
+
+        loadData();
+    </script>
+
