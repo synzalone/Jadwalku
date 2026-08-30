@@ -22,14 +22,39 @@
         
         .table-wrapper { background: white; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); overflow-x: auto; max-height: 65vh; overflow-y: auto; }
         table { width: 100%; border-collapse: collapse; min-width: 800px; }
-        th, td { border: 1px solid var(--border); text-align: center; padding: 4px; vertical-align: top; }
-        th { background: var(--primary); color: white; padding: 12px; position: sticky; top: 0; z-index: 2; }
-        .time-col { background: #e0e7ff; color: var(--primary); font-weight: bold; position: sticky; left: 0; z-index: 1; width: 80px; vertical-align: middle; }
-        th:first-child { z-index: 3; left: 0; }
-        td { height: 50px; position: relative; }
+        th, td { border: 1px solid var(--border); text-align: center; padding: 0; vertical-align: top; }
         
-        .activity-card { background: #10b981; color: white; padding: 5px 8px; border-radius: 6px; font-size: 11px; font-weight: 500; display: flex; justify-content: space-between; align-items: center; text-align: left; line-height: 1.2; word-break: break-word; height: 100%; width: 100%; }
-        .delete-btn { background: rgba(255,255,255,0.2); border: none; color: white; font-weight: bold; cursor: pointer; padding: 2px 4px; border-radius: 4px; font-size: 10px; margin-left: 5px; flex-shrink: 0; }
+        /* Z-index agar jadwal tidak menutupi header saat di-scroll */
+        th { background: var(--primary); color: white; padding: 12px; position: sticky; top: 0; z-index: 20; }
+        .time-col { background: #e0e7ff; color: var(--primary); font-weight: bold; position: sticky; left: 0; z-index: 10; width: 80px; vertical-align: middle; }
+        th:first-child { z-index: 30; left: 0; }
+        
+        /* Tinggi baris jam yang tetap */
+        td { height: 60px; position: relative; }
+        
+        /* Desain Kotak Jadwal (Melayang sesuai menit) */
+        .activity-card { 
+            position: absolute; 
+            left: 2px; 
+            right: 2px; 
+            background: #10b981; 
+            color: white; 
+            padding: 4px 6px; 
+            border-radius: 6px; 
+            font-size: 11px; 
+            text-align: left; 
+            line-height: 1.2; 
+            overflow: hidden; 
+            z-index: 5;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            display: flex;
+            flex-direction: column;
+            border-left: 3px solid #047857;
+        }
+        /* Jika teks terlalu panjang, hover untuk melihat semua */
+        .activity-card:hover { z-index: 15; height: auto !important; min-height: 100%; } 
+        .delete-btn { background: rgba(255,255,255,0.3); border: none; color: white; font-weight: bold; cursor: pointer; padding: 2px 5px; border-radius: 4px; font-size: 10px; margin-left: auto; }
+        .delete-btn:hover { background: #ef4444; }
     </style>
 </head>
 <body>
@@ -71,7 +96,9 @@
     </div>
 
     <script>
-        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwcHUtwmoTRmhPFi4OH24LNMd9S1fiF5DctoP9uEna_kOtZR71gUMB_quXJvYcghM8/exec';
+        // MASUKKAN LINK APPS SCRIPT KAKAK DI SINI
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzCzPb0nreCGxviTdCAdJpW7FOrwKPesrThBQc5t1I9VuexT0RVNFfPIjYafmaPGcM/exec';
+        
         const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
         let scheduleData = [];
 
@@ -96,6 +123,7 @@
         const endSelect = document.getElementById('endTime');
         const tbody = document.getElementById('scheduleBody');
 
+        // Render jam dan tabel kosong
         for (let i = 0; i < 24; i++) {
             let hourStr = i.toString().padStart(2, '0') + ":00";
             let row = `<tr><td class="time-col">${hourStr}</td>`;
@@ -111,7 +139,6 @@
             }
         }
 
-        // Fungsi untuk membersihkan format jam dari Google Sheets agar jadi "HH:MM"
         function formatTimeDisplay(timeStr) {
             if (!timeStr) return '';
             let str = String(timeStr);
@@ -134,12 +161,11 @@
         }
 
         function renderSchedule() {
+            // Bersihkan isi seluruh tabel sebelum me-render ulang
             days.forEach(day => {
                 for (let i = 0; i < 24; i++) {
                     let cell = document.getElementById(`cell-${day}-${i}`);
-                    cell.innerHTML = '';
-                    cell.style.display = '';
-                    cell.rowSpan = 1;
+                    if(cell) cell.innerHTML = '';
                 }
             });
 
@@ -151,31 +177,37 @@
 
                 let startCell = document.getElementById(`cell-${item.day}-${startH}`);
                 if (startCell) {
+                    // Hitung durasi dan posisi presisi
                     let totalStartMin = (startH * 60) + startM;
                     let totalEndMin = (endH * 60) + endM;
-                    let diffHours = (totalEndMin - totalStartMin) / 60;
+                    let durationMins = totalEndMin - totalStartMin;
                     
-                    let spanCount = Math.max(1, Math.ceil(diffHours));
-                    startCell.rowSpan = spanCount;
-                    
-                    let topOffset = (startM / 60) * 100;
-                    let cleanDate = item.date ? String(item.date).split('T')[0] : '';
-                    
-                    // Format waktu bersih yang akan ditampilkan
+                    if (durationMins <= 0) return; // Abaikan jika jam selesai lebih kecil dari jam mulai
+
+                    // 1 jam = 100% dari tinggi sel. 
+                    let topPercent = (startM / 60) * 100;
+                    let heightPercent = (durationMins / 60) * 100;
+
                     let displayStart = formatTimeDisplay(item.start_time);
                     let displayEnd = formatTimeDisplay(item.end_time);
+                    let cleanDate = item.date ? String(item.date).split('T')[0] : '';
 
-                    startCell.innerHTML = `
-                        <div class="activity-card" style="margin-top: ${topOffset}%;">
-                            <span><b>[${displayStart} - ${displayEnd}]</b><br>${item.activity}<br><small style="opacity:0.8">${cleanDate}</small></span>
-                            <button class="delete-dir delete-btn" onclick="deleteActivity('${item.id}')">X</button>
+                    // Buat elemen kotak jadwal
+                    let card = document.createElement('div');
+                    card.className = 'activity-card';
+                    card.style.top = `${topPercent}%`;       // Posisi turun berdasarkan menit mulai
+                    card.style.height = `${heightPercent}%`; // Panjang kebawah berdasarkan total durasi
+
+                    card.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; align-items: start;">
+                            <b>${displayStart} - ${displayEnd}</b>
+                            <button class="delete-btn" onclick="deleteActivity('${item.id}')" title="Hapus">X</button>
                         </div>
+                        <div style="margin-top: 2px; font-weight: 500;">${item.activity}</div>
+                        <small style="opacity: 0.8; margin-top: auto; padding-top: 2px;">${cleanDate}</small>
                     `;
 
-                    for (let i = startH + 1; i < startH + spanCount; i++) {
-                        let hiddenCell = document.getElementById(`cell-${item.day}-${i}`);
-                        if (hiddenCell) hiddenCell.style.display = 'none';
-                    }
+                    startCell.appendChild(card);
                 }
             });
         }
@@ -206,7 +238,10 @@
             let activity = document.getElementById('activity').value;
 
             if (!activity) return alert("Masukkan nama kegiatan!");
-            if (start_time >= end_time) {
+            
+            let startTotal = parseTime(start_time)[0] * 60 + parseTime(start_time)[1];
+            let endTotal = parseTime(end_time)[0] * 60 + parseTime(end_time)[1];
+            if (startTotal >= endTotal) {
                 return alert("Jam selesai harus lebih besar dari jam mulai!");
             }
 
@@ -223,4 +258,5 @@
 
         loadData();
     </script>
-
+</body>
+</html>
